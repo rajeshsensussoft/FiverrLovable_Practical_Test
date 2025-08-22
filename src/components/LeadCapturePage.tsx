@@ -10,11 +10,11 @@ export const LeadCapturePage = () => {
     <div className="min-h-screen bg-background relative overflow-hidden">
       {/* Background GIF */}
       <div className="absolute inset-0">
-        <img
-          src="https://fwjfenbkcgfgkaijgtsi.supabase.co/storage/v1/object/public/gif//noartistjustwatching_crazy_dynamic_camera_movements_with_high_e0c4efb9-94aa-43c8-9c61-04b82bfe6405_0.gif"
+        {/* <img
+          src="https://cogzohtwkdqpvoxqlkta.supabase.co/storage/v1/object/public/gif//noartistjustwatching_crazy_dynamic_camera_movements_with_high_e0c4efb9-94aa-43c8-9c61-04b82bfe6405_0.gif"
           alt="Background animation"
           className="w-full h-full object-cover"
-        />
+        /> */}
         <div className="absolute inset-0 bg-background/80"></div>
       </div>
 

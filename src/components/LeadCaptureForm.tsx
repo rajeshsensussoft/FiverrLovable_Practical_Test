@@ -1,18 +1,21 @@
 import { useState, useEffect } from 'react';
-import { Mail, User, CheckCircle, Building2 } from 'lucide-react';
+import { Mail, User, CheckCircle, Building2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { validateLeadForm, ValidationError } from '@/lib/validation';
 import { supabase } from '@/integrations/supabase/client';
+import { useToast } from '@/hooks/use-toast';
 
 export const LeadCaptureForm = () => {
   const [formData, setFormData] = useState({ name: '', email: '', industry: '' });
   const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
   const [submitted, setSubmitted] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [leads, setLeads] = useState<
     Array<{ name: string; email: string; industry: string; submitted_at: string }>
   >([]);
+  const { toast } = useToast();
 
   useEffect(() => {
     setSubmitted(false);
@@ -26,53 +29,101 @@ export const LeadCaptureForm = () => {
     setValidationErrors(errors);
 
     if (errors.length === 0) {
-      // Save to database
-try {
-  const { error: emailError } = await supabase.functions.invoke('send-confirmation', {
-    body: {
-      name: formData.name,
-      email: formData.email,
-      industry: formData.industry,
-    },
-  });
-
-  if (emailError) {
-    console.error('Error sending confirmation email:', emailError);
-  } else {
-    console.log('Confirmation email sent successfully');
-  }
-} catch (emailError) {
-  console.error('Error calling email function:', emailError);
-}
-
-      // Send confirmation email
+      setIsLoading(true);
       try {
-        const { error: emailError } = await supabase.functions.invoke('send-confirmation', {
-          body: {
+        // Save to Supabase database
+        const { data: leadData, error: dbError } = await supabase
+          .from('leads')
+          .insert({
             name: formData.name,
             email: formData.email,
             industry: formData.industry,
-          },
+          })
+          .select()
+          .single();
+
+        if (dbError) {
+          console.error('Error saving lead to database:', dbError);
+          
+          // Check if it's a duplicate email error
+          if (dbError.code === '23505' && dbError.message.includes('leads_email_unique')) {
+            setValidationErrors([{ field: 'email', message: 'This email has already been registered. Please use a different email address.' }]);
+            toast({
+              title: 'Email already exists',
+              description: 'This email has already been registered. Please use a different email address.',
+              variant: 'destructive',
+            });
+          } else {
+            toast({
+              title: 'Error saving lead',
+              description: 'Failed to save your lead. Please try again.',
+              variant: 'destructive',
+            });
+          }
+          setIsLoading(false);
+          return;
+        }
+
+        console.log('Lead saved to database:', leadData);
+
+        toast({
+          title: 'Success!',
+          description: 'Your lead has been successfully submitted.',
         });
 
-        if (emailError) {
-          console.error('Error sending confirmation email:', emailError);
-        } else {
-          console.log('Confirmation email sent successfully');
-        }
-      } catch (emailError) {
-        console.error('Error calling email function:', emailError);
-      }
+        // Send confirmation email
+        try {
+          const { error: emailError } = await supabase.functions.invoke('send-confirmation', {
+            body: {
+              name: formData.name,
+              email: formData.email,
+              industry: formData.industry,
+            },
+          });
 
-      const lead = {
-        name: formData.name,
-        email: formData.email,
-        industry: formData.industry,
-        submitted_at: new Date().toISOString(), 
-      };
-      setLeads([...leads, lead]);
-      setSubmitted(true);
-      setFormData({ name: '', email: '', industry: '' });
+          if (emailError) {
+            console.error('Error sending confirmation email:', emailError);
+            toast({
+              title: 'Error sending confirmation',
+              description: 'Failed to send confirmation email. Please try again.',
+              variant: 'destructive',
+            });
+          } else {
+            console.log('Confirmation email sent successfully');
+            toast({
+              title: 'Confirmation sent',
+              description: 'Confirmation email sent successfully!',
+            });
+          }
+        } catch (emailError) {
+          console.error('Error calling email function:', emailError);
+          toast({
+            title: 'Error sending confirmation',
+            description: 'Failed to send confirmation email. Please try again.',
+            variant: 'destructive',
+          });
+        }
+
+        // Update local state for UI
+        const lead = {
+          name: formData.name,
+          email: formData.email,
+          industry: formData.industry,
+          submitted_at: new Date().toISOString(), 
+        };
+        setLeads([...leads, lead]);
+        setSubmitted(true);
+        setFormData({ name: '', email: '', industry: '' });
+      } catch (error) {
+        console.error('Unexpected error during form submission:', error);
+        toast({
+          title: 'Error submitting lead',
+          description: 'Failed to submit your lead. Please try again.',
+          variant: 'destructive',
+        });
+      } finally {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -156,6 +207,7 @@ try {
                 className={`pl-10 h-12 bg-input border-border text-foreground placeholder:text-muted-foreground transition-smooth
                   ${getFieldError('name') ? 'border-destructive' : 'focus:border-accent focus:shadow-glow'}
                 `}
+                disabled={isLoading}
               />
             </div>
             {getFieldError('name') && (
@@ -174,6 +226,7 @@ try {
                 className={`pl-10 h-12 bg-input border-border text-foreground placeholder:text-muted-foreground transition-smooth
                   ${getFieldError('email') ? 'border-destructive' : 'focus:border-accent focus:shadow-glow'}
                 `}
+                disabled={isLoading}
               />
             </div>
             {getFieldError('email') && (
@@ -187,7 +240,7 @@ try {
               <Select value={formData.industry} onValueChange={(value) => handleInputChange('industry', value)}>
                 <SelectTrigger className={`pl-10 h-12 bg-input border-border text-foreground transition-smooth
                   ${getFieldError('industry') ? 'border-destructive' : 'focus:border-accent focus:shadow-glow'}
-                `}>
+                `} disabled={isLoading}>
                   <SelectValue placeholder="Select your industry" />
                 </SelectTrigger>
                 <SelectContent>
@@ -209,10 +262,20 @@ try {
 
           <Button
             type="submit"
-            className="w-full h-12 bg-gradient-primary text-primary-foreground font-semibold rounded-lg shadow-glow hover:shadow-[0_0_60px_hsl(210_100%_60%/0.3)] transition-smooth transform hover:scale-[1.02]"
+            className="w-full h-12 bg-gradient-primary text-primary-foreground font-semibold rounded-lg shadow-glow hover:shadow-[0_0_60px_hsl(210_100%_60%/0.3)] transition-smooth transform hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={isLoading}
           >
-            <CheckCircle className="w-5 h-5 mr-2" />
-            Get Early Access
+            {isLoading ? (
+              <>
+                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                Submitting...
+              </>
+            ) : (
+              <>
+                <CheckCircle className="w-5 h-5 mr-2" />
+                Get Early Access
+              </>
+            )}
           </Button>
         </form>
 
